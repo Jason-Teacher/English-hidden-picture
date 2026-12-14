@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>영어 숨은그림찾기</title>
+<style>
+:root{--bg:#eef7f4;--card:#fff;--ink:#163b38;--main:#0b7a6e;--ok:#d5f5d9;--no:#ffe27a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f2422;--card:#17332f;--ink:#e8f5f1;--main:#1f8f80;--ok:#1d4d2a;--no:#5c4d0c;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,"Malgun Gothic",sans-serif;line-height:1.6}
+main{max-width:30rem;margin:auto;padding:1.2rem}
+section{background:var(--card);border-radius:1rem;padding:1.2rem}
+h1{font-size:1.5rem}
+#q{font-size:1.6rem;font-weight:700}
+button{font:inherit;font-size:1.1rem;width:100%;padding:.8rem;margin-top:.6rem;border-radius:.7rem;border:2px solid var(--main);background:var(--card);color:var(--ink);cursor:pointer}
+.big{background:var(--main);color:#fff}
+#fb{white-space:pre-line;border-radius:.7rem;padding:.8rem}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>🔍 영어 숨은그림찾기</h1>
+<p>동사부터 찾으면 주어가 보여요. 영어로 말해보세요!</p>
+<section>
+<div id="num"></div>
+<div id="q"></div>
+<button id="mic" class="big">🎤 눌러서 말하기</button>
+<p id="heard" aria-live="polite"></p>
+<div id="fb" aria-live="polite" hidden></div>
+<button id="mine" hidden>내 답도 맞아요 (직접 인정)</button>
+<button id="show">모르겠어요, 정답 보기</button>
+<button id="next" hidden>다음 문제</button>
+</section>
+<p>크롬에서 마이크를 허용해 주세요. 음성 인식이 잘못 들을 수도 있어요.</p>
+</main>
+<script>
+// [문제, 숨은 말, 인정하는 답(첫째가 대표), 도움말]
+const list=[
+["밥 먹었어?","너 · 먹다",["Did you eat?","Have you eaten?","Did you have a meal?"],"지난 일을 물을 때는 Did you + 동사원형"],
+["커피 안 좋아해. (내 이야기)","나 · 좋아하다",["I don't like coffee."],"현재 부정은 I don't + 동사"],
+["요즘 안 바빠. (내 이야기)","나 · 바쁘다",["I'm not busy these days.","I'm not busy nowadays."],"busy는 동사가 아니라서 I'm not을 써요"],
+["어제 좀 그랬어. (속상했던 상황)","나 · 속상하다",["I was upset yesterday.","I was a little upset yesterday.","I was a bit upset yesterday."],"어제의 상태는 I was"],
+["어제 안 갔어. (내 이야기)","나 · 가다",["I didn't go yesterday."],"didn't 뒤에는 went가 아니라 go"],
+["내일 바빠?","너 · 바쁘다",["Will you be busy tomorrow?","Are you busy tomorrow?"],"Will you be 또는 Are you"],
+["이따 전화할게.","나 · 전화하다",["I'll call you later.","I will call you later."],"전화받는 사람 you를 꼭 넣어요"],
+["아직 안 먹었어. (내 이야기)","나 · 먹다",["I haven't eaten yet.","I didn't eat yet."],"아직은 yet, 문장 끝에"],
+["제주도 가 봤어?","너 · 가 보다",["Have you been to Jeju Island?","Have you been to Jeju?","Have you ever been to Jeju Island?","Have you ever been to Jeju?"],"경험을 물을 때는 Have you been to"],
+["네가 어제 한 말 때문에 기뻤어.","나 · 기쁘다",["I was happy about what you said yesterday.","I was happy because of what you said yesterday."],"네가 한 말은 what you said"]];
+const $=id=>document.getElementById(id);
+const clean=s=>s.toLowerCase().replace(/’/g,"'").replace(/won't/g,"will not").replace(/n't/g," not").replace(/'m/g," am").replace(/'ll/g," will").replace(/'ve/g," have").replace(/[^a-z ]/g," ").replace(/\s+/g," ").trim();
+let i=0,rec=null,result=[];
+function stop(){if(rec){rec.onresult=rec.onerror=null;rec.abort();rec=null}}
+function draw(){
+  stop();
+  $("num").textContent=(i+1)+" / "+list.length;
+  $("q").textContent=list[i][0];
+  $("heard").textContent="";
+  $("fb").hidden=$("mine").hidden=$("next").hidden=true;
+  $("mic").hidden=$("show").hidden=false;
+  $("mic").textContent="🎤 눌러서 말하기";
+  $("next").textContent=i===list.length-1?"점수 보기":"다음 문제";
+}
+function feedback(ok,head){
+  const [,hidden,answers,tip]=list[i];
+  result[i]=ok;
+  $("fb").hidden=false;
+  $("fb").style.background=ok?"var(--ok)":"var(--no)";
+  $("fb").textContent=head+"\n숨은 말: "+hidden+"\n대표 답: "+answers[0]+"\n💡 "+tip;
+  $("next").hidden=false;
+}
+function check(said){
+  $("heard").textContent="내가 한 말: "+said;
+  const ok=list[i][2].some(a=>clean(a)===clean(said));
+  feedback(ok,ok?"⭕ 맞았어요! 잘했어요 👏":"❌ 조금 달라요. 말해본 것만으로도 좋아요!");
+  $("mine").hidden=ok;
+  $("mic").textContent="🎤 다시 말하기";
+}
+$("mic").onclick=()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){$("heard").textContent="이 브라우저는 말하기를 지원하지 않아요. 크롬에서 열어주세요.";return}
+  stop();
+  rec=new SR();rec.lang="en-US";
+  rec.onresult=e=>check(e.results[0][0].transcript);
+  rec.onerror=()=>$("heard").textContent="잘 못 들었어요. 마이크 허용을 확인하고 다시 눌러주세요.";
+  $("heard").textContent="듣고 있어요…";
+  rec.start();
+};
+$("show").onclick=()=>{
+  stop();
+  if(result[i]===undefined)feedback(false,"정답을 보고 소리 내어 따라 해보세요.");
+  $("mic").hidden=$("show").hidden=$("mine").hidden=true;
+};
+$("mine").onclick=()=>{feedback(true,"⭕ 직접 맞음으로 인정했어요.");$("mine").hidden=true};
+function finish(){
+  stop();
+  const score=result.filter(Boolean).length;
+  const wrong=list.map((q,n)=>result[n]?"":(n+1)+". "+q[2][0]).filter(Boolean);
+  $("num").textContent="결과";
+  $("q").textContent=list.length+"문제 중 "+score+"개 맞았어요";
+  $("heard").textContent="";
+  $("mic").hidden=$("show").hidden=$("mine").hidden=true;
+  $("fb").hidden=false;
+  $("fb").style.background="var(--ok)";
+  $("fb").textContent=(score===list.length?"완벽해요! 🎉":score>=7?"아주 잘했어요! 👍":"시작이 반이에요. 다시 하면 더 늘어요 😊")+(wrong.length?"\n\n다시 연습할 문장\n"+wrong.join("\n"):"");
+  $("next").textContent="처음부터 다시";
+}
+$("next").onclick=()=>{
+  if($("num").textContent==="결과"){i=0;result=[];draw()}
+  else if(i===list.length-1)finish();
+  else{i++;draw()}
+};
+draw();
+</script>
+</body>
+</html>
